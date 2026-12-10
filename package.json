@@ -1,6 +1,6 @@
 {
   "name": "@adminforth/list-in-place-edit",
-  "version": "1.0.2",
+  "version": "0.0.0-semantic-release",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
