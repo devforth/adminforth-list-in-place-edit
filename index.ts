@@ -34,7 +34,7 @@ export default class ListInPlaceEditPlugin extends AdminForthPlugin {
         column.components = {};
       }
       // the column is edited right in the list, so it stays writable even when the edit form hides it
-      column.allowModifyWhenNotShowInEdit = true;
+      column.allowModifyWhenNotShowInEdit ||= typeof column.showIn?.edit !== 'function';
       column.components.list = {
         file: this.componentPath('InPlaceEdit.vue'),
         meta: {

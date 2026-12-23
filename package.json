@@ -32,7 +32,6 @@
     "url": "https://github.com/devforth/adminforth-list-in-place-edit"
   },
   "dependencies": {
-    "vue-i18n": "^11.4.25",
     "zod": "^4.6.7"
   },
   "peerDependencies": {

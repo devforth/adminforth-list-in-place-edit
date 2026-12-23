@@ -4,7 +4,7 @@
     <div v-if="!isEditing" class="flex items-center">
       <ValueRenderer :column="column" :record="record" />
       <Button
-        v-if="!column.editReadonly"
+        v-if="!column.editReadonly && resource.options?.allowedActions?.edit === true && (column.showIn?.edit !== false || column.allowModifyWhenNotShowInEdit)"
         @click="startEdit"
         variant="ghost"
         size="sm"
