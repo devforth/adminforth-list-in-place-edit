@@ -27,6 +27,7 @@
         :columnOptions="columnOptions"
         :unmasked="unmasked"
         :setCurrentValue="setCurrentValue"
+        @update:unmasked="unmasked[$event] = !unmasked[$event]"
       />
       <div class="flex gap-1">
         <Button
