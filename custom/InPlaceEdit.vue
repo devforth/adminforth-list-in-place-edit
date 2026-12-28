@@ -19,7 +19,7 @@
     <div v-else class="flex items-center gap-2 min-w-[200px] w-full">
       <ColumnValueInputWrapper
         ref="input"
-        class="flex-grow w-full"
+        class="grow w-full"
         :source="'edit'"
         :column="column"
         :currentValues="currentValues"
