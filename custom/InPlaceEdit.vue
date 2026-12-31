@@ -52,10 +52,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, provide, reactive } from 'vue';
 import { IconPencil, IconCheck, IconX } from '@iconify-prerendered/vue-lucide';
 import { Button } from '@/afcl';
-import { callAdminForthApi } from '@/utils';
+import { callAdminForthApi, createSearchInputHandlers, loadMoreForeignOptions, searchForeignOptions } from '@/utils';
 import { showErrorTost, showSuccesTost } from '@/composables/useFrontendApi';
 import ValueRenderer from '@/components/ValueRenderer.vue';
 import ColumnValueInputWrapper from '@/components/ColumnValueInputWrapper.vue';
@@ -72,20 +72,83 @@ const mode = ref('edit');
 const currentValues = ref({});
 const unmasked = ref({});
 const isChanged = computed(() => {
-  const original = props.record[props.column.name];
+  const original = toKeys(props.record[props.column.name]);
   const current = currentValues.value[props.column.name];
 
   return JSON.stringify(original) !== JSON.stringify(current);
 });
 
+// cells hold a foreign key as { pk, label }, the input and the server work with the key
+const foreignLabels = {};
+
+function toKeys(value, column = props.column) {
+  if (!column.foreignResource) {
+    return value;
+  }
+  return Array.isArray(value) ? value.map((v) => v?.pk ?? v) : value?.pk ?? value;
+}
+
+function toCellValue(value) {
+  if (!props.column.foreignResource || value === null || value === undefined) {
+    return value;
+  }
+  return Array.isArray(value) ? value.map(toCellValue) : { pk: value, label: foreignLabels[value] ?? value };
+}
+
+const optionsState = {
+  columns: [props.column],
+  resourceId: props.resource.resourceId,
+  columnOptions,
+  columnLoadingState: reactive({ [props.column.name]: { loading: false, hasMore: true } }),
+  columnOffsets: { [props.column.name]: 0 },
+  columnEmptyResultsCount: { [props.column.name]: 0 },
+};
+const loadMoreOptions = (columnName, searchTerm = '') => loadMoreForeignOptions({ ...optionsState, columnName, searchTerm });
+
+provide('columnLoadingState', optionsState.columnLoadingState);
+provide('loadMoreOptions', loadMoreOptions);
+provide('onSearchInput', createSearchInputHandlers(
+  optionsState.columns,
+  (columnName, searchTerm) => searchForeignOptions({ ...optionsState, columnName, searchTerm }),
+));
+
+async function loadOptions() {
+  const { name } = props.column;
+  // a search in an earlier edit left only its results, so start from the first page again
+  columnOptions.value[name] = [];
+  optionsState.columnOffsets[name] = 0;
+  Object.assign(optionsState.columnLoadingState[name], { loading: false, hasMore: true, searchTerm: '' });
+  await loadMoreOptions(name);
+  const options = columnOptions.value[name];
+  // the current records can be outside of the first page
+  for (const current of [props.record[name]].flat()) {
+    if (current?.pk === undefined) {
+      continue;
+    }
+    foreignLabels[current.pk] = current.label;
+    if (!options.some((o) => o.value === current.pk)) {
+      options.unshift({ value: current.pk, label: String(current.label) });
+    }
+  }
+}
+
 function startEdit() {
-  const value = props.record[props.column.name];
+  const value = toKeys(props.record[props.column.name]);
+  // the whole record, as on the edit page, for components which look at other fields
+  const record = { ...props.record };
+  for (const column of props.resource.columns.filter((c) => c.foreignResource)) {
+    record[column.name] = toKeys(record[column.name], column);
+  }
   currentValues.value = {
+    ...record,
     [props.column.name]: props.column.isArray?.enabled 
       ? (Array.isArray(value) ? value : [value]).filter(v => v !== null && v !== undefined)
       : value
   };
   isEditing.value = true;
+  if (props.column.foreignResource) {
+    loadOptions();
+  }
 }
 
 function cancelEdit() {
@@ -94,6 +157,10 @@ function cancelEdit() {
 }
 
 function setCurrentValue(field, value, arrayIndex = undefined) {
+  const picked = props.column.foreignResource && columnOptions.value[field]?.find((o) => o.value === value);
+  if (picked) {
+    foreignLabels[value] = picked.label;
+  }
   if (arrayIndex !== undefined && props.column.isArray?.enabled) {
     // Handle array updates
     if (!Array.isArray(currentValues.value[field])) {
@@ -144,7 +211,7 @@ async function saveEdit() {
     }
 
     showSuccesTost(t('Field updated successfully'));
-    props.record[props.column.name] = currentValues.value[props.column.name];
+    props.record[props.column.name] = toCellValue(currentValues.value[props.column.name]);
     isEditing.value = false;
   } finally {
     saving.value = false;
