@@ -4,7 +4,7 @@
     <div v-if="!isEditing" class="flex items-center">
       <ValueRenderer :column="column" :record="record" />
       <Button
-        v-if="!column.editReadonly && resource.options?.allowedActions?.edit === true && (column.showIn?.edit !== false || column.allowModifyWhenNotShowInEdit)"
+        v-if="!column.editReadonly && resource.options?.allowedActions?.edit === true && (column.showIn?.edit !== false || meta.hiddenByFlag || column.allowModifyWhenNotShowInEdit)"
         @click="startEdit"
         variant="ghost"
         size="sm"
@@ -26,6 +26,7 @@
         :mode="mode"
         :columnOptions="columnOptions"
         :unmasked="unmasked"
+        :resource="resource"
         :setCurrentValue="setCurrentValue"
         @update:unmasked="unmasked[$event] = !unmasked[$event]"
       />
@@ -75,7 +76,7 @@ const isChanged = computed(() => {
   const original = toKeys(props.record[props.column.name]);
   const current = currentValues.value[props.column.name];
 
-  return JSON.stringify(original) !== JSON.stringify(current);
+  return JSON.stringify(toEditorText(original)) !== JSON.stringify(current);
 });
 
 // cells hold a foreign key as { pk, label }, the input and the server work with the key
@@ -143,12 +144,20 @@ function startEdit() {
     ...record,
     [props.column.name]: props.column.isArray?.enabled 
       ? (Array.isArray(value) ? value : [value]).filter(v => v !== null && v !== undefined)
-      : value
+      : toEditorText(value)
   };
   isEditing.value = true;
   if (props.column.foreignResource) {
     loadOptions();
   }
+}
+
+// an own edit component gets the value as it is
+const isJson = props.column.type === 'json' && !props.column.isArray?.enabled && !props.column.components?.edit;
+
+// JSON is edited as text, the server parses it on save
+function toEditorText(value) {
+  return isJson && value !== null && value !== undefined ? JSON.stringify(value, null, 2) : value;
 }
 
 function cancelEdit() {
@@ -175,7 +184,8 @@ function setCurrentValue(field, value, arrayIndex = undefined) {
     } else {
       // For existing items, handle type conversion
       if (props.column.isArray?.itemType && ['integer', 'float', 'decimal'].includes(props.column.isArray.itemType)) {
-        newArray[arrayIndex] = value !== null && value !== '' ? +value : null;
+        // a JS number would round an id past 2^53, so such an id stays as it came
+        newArray[arrayIndex] = value === null || value === '' ? null : Math.abs(+value) > Number.MAX_SAFE_INTEGER ? value : +value;
       } else {
         newArray[arrayIndex] = value;
       }
@@ -205,13 +215,15 @@ async function saveEdit() {
       }
     });
 
+    if (!result) return;
+
     if (result.error) {
       showErrorTost(result.error);
       return;
     }
 
     showSuccesTost(t('Field updated successfully'));
-    props.record[props.column.name] = toCellValue(currentValues.value[props.column.name]);
+    props.record[props.column.name] = toCellValue(result.value === undefined ? currentValues.value[props.column.name] : result.value);
     isEditing.value = false;
   } finally {
     saving.value = false;
